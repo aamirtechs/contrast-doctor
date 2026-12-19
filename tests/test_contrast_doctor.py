@@ -292,6 +292,27 @@ class CliTests(unittest.TestCase):
             code = main(argv)
         return code, out.getvalue(), err.getvalue()
 
+    def test_sort_worst_orders_both_reports_but_keeps_file_default(self):
+        with open(self.css_path, "w", encoding="utf-8") as handle:
+            handle.write(":root { --ink: #111111; --gray: #888888; --pale: #eeeeee; }")
+        args = [self.css_path, "--bg", "#ffffff", "--check"]
+        _, original, _ = self.run_main(args + ["--json"])
+        _, explicit, _ = self.run_main(args + ["--sort", "file", "--json"])
+        self.assertEqual(original, explicit)
+        self.assertTrue(json.loads(original)["pairs"][0]["passes"])
+
+        code, report, _ = self.run_main(args + ["--sort", "worst", "--json"])
+        self.assertEqual(code, 1)
+        pairs = json.loads(report)["pairs"]
+        self.assertEqual([pair["passes"] for pair in pairs], [False, False, True])
+        self.assertLess(pairs[0]["ratio"], pairs[1]["ratio"])
+        code, text, _ = self.run_main(args + ["--sort", "worst"])
+        self.assertEqual(code, 1)
+        rows = [line for line in text.splitlines() if line.startswith(("PASS  ", "FAIL  "))]
+        self.assertEqual(len(rows), len(pairs))
+        for line, pair in zip(rows, pairs):
+            self.assertIn(pair["fg"]["hex"], line)
+
     def test_check_fails_on_bad_contrast(self):
         code, out, _ = self.run_main(
             [self.css_path, "--bg", "#ffffff", "--check"])

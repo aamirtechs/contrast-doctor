@@ -644,6 +644,8 @@ def build_parser():
                         help="custom minimum ratio, overrides --level/--large")
     parser.add_argument("--check", action="store_true",
                         help="CI gate: exit 1 when any pair fails")
+    parser.add_argument("--sort", choices=("file", "worst"), default="file",
+                        help="keep file order (default) or show lowest contrast first")
     parser.add_argument("--json", action="store_true",
                         help="print machine-readable JSON report")
     parser.add_argument("--fix-out", default=None, metavar="FILE",
@@ -702,6 +704,9 @@ def main(argv=None):
         if not args.json:
             print("wrote %d suggested override(s) to %s"
                   % (written, args.fix_out))
+
+    if args.sort == "worst":
+        results.sort(key=lambda pair: (pair["passes"], pair["ratio"]))
 
     if args.json:
         print(json.dumps(report_to_json(results, label, source_desc, args),
