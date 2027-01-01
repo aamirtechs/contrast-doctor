@@ -374,6 +374,12 @@ def load_input(path, fmt="auto"):
 # WCAG thresholds and fix suggestions
 # ---------------------------------------------------------------------------
 
+WCAG_CRITERIA = {
+    "aa": {"number": "1.4.3", "name": "Contrast (Minimum)"},
+    "aaa": {"number": "1.4.6", "name": "Contrast (Enhanced)"},
+}
+
+
 def threshold_for(level, large_text=False):
     """Return the WCAG 2.1 contrast threshold for a level and text size."""
     table = {
@@ -512,24 +518,35 @@ def sanitize_var_name(name, fallback_index):
     return "--contrast-doctor-fix-%d" % fallback_index
 
 
-def render_text(results, label, source_desc):
+def _report_criterion(args):
+    # A custom ratio can equal a WCAG threshold without targeting that criterion.
+    if args is None or getattr(args, "min_ratio", None) is not None:
+        return None
+    return WCAG_CRITERIA[args.level]
+
+
+def render_text(results, label, source_desc, args=None):
     """Render a human-readable report."""
+    criterion = _report_criterion(args)
     lines = []
     lines.append("contrast-doctor %s | %s, threshold %.2f:1"
                  % (__version__, label, results[0]["required"]
                     if results else 0.0))
     lines.append("input: %s (%d pairs)" % (source_desc, len(results)))
+    if criterion and args.large:
+        lines.append("Large text uses a lower threshold for the same criterion.")
     lines.append("")
     for res in results:
         status = "PASS" if res["passes"] else "FAIL"
         fg, bg = res["fg"], res["bg"]
-        if res["passes"]:
-            lines.append("PASS  %s (%s) on %s (%s)  %.2f:1"
-                         % (fg.name, fg.hex, bg.name, bg.hex, res["ratio"]))
-        else:
-            lines.append("FAIL  %s (%s) on %s (%s)  %.2f:1 < %.2f:1"
-                         % (fg.name, fg.hex, bg.name, bg.hex, res["ratio"],
-                            res["required"]))
+        row = "%s  %s (%s) on %s (%s)  %.2f:1" % (
+            status, fg.name, fg.hex, bg.name, bg.hex, res["ratio"])
+        if criterion or not res["passes"]:
+            row += " %s %.2f:1" % (">=" if res["passes"] else "<", res["required"])
+        if criterion:
+            row += " | WCAG 2.1 SC %(number)s %(name)s" % criterion
+        lines.append(row)
+        if not res["passes"]:
             if res["fix_hex"]:
                 var = sanitize_var_name(res["fixed_name"] or fg.name, 0)
                 lines.append("      fix: %s: %s;  /* %.2f:1 vs %s */"
@@ -547,6 +564,7 @@ def render_text(results, label, source_desc):
 
 def report_to_json(results, label, source_desc, args):
     """Build the machine-readable report dict."""
+    criterion = _report_criterion(args)
     pairs = []
     for res in results:
         pairs.append({
@@ -554,6 +572,7 @@ def report_to_json(results, label, source_desc, args):
             "bg": {"name": res["bg"].name, "hex": res["bg"].hex},
             "ratio": round(res["ratio"], 4),
             "required": res["required"],
+            "criterion": criterion,
             "passes": res["passes"],
             "fix": ({"hex": res["fix_hex"],
                      "ratio": round(res["fix_ratio"], 4),
@@ -712,7 +731,7 @@ def main(argv=None):
         print(json.dumps(report_to_json(results, label, source_desc, args),
                          indent=2))
     else:
-        print(render_text(results, label, source_desc))
+        print(render_text(results, label, source_desc, args))
 
     if args.check and failed:
         return 1

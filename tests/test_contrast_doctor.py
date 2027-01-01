@@ -3,6 +3,8 @@
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -312,6 +314,64 @@ class CliTests(unittest.TestCase):
         self.assertEqual(len(rows), len(pairs))
         for line, pair in zip(rows, pairs):
             self.assertIn(pair["fg"]["hex"], line)
+
+    def test_criterion_on_each_pair_in_both_reports(self):
+        for level, number, name, normal, large in [
+            ("aa", "1.4.3", "Contrast (Minimum)", 4.5, 3.0),
+            ("aaa", "1.4.6", "Contrast (Enhanced)", 7.0, 4.5),
+        ]:
+            for flags, required in [([], normal), (["--large"], large)]:
+                with self.subTest(level=level, flags=flags):
+                    args = [self.css_path, "--bg", "#fff", "--level", level] + flags
+                    _, text, _ = self.run_main(args)
+                    self.assertEqual("Large text uses a lower threshold" in text, bool(flags))
+                    _, report, _ = self.run_main(args + ["--json"])
+                    pairs = json.loads(report)["pairs"]
+                    self.assertEqual([p["passes"] for p in pairs], [True, False])
+                    rows = [line for line in text.splitlines()
+                            if line.startswith(("PASS  ", "FAIL  "))]
+                    self.assertEqual(len(rows), len(pairs))
+                    for row, pair in zip(rows, pairs):
+                        self.assertIn("WCAG 2.1 SC %s %s" % (number, name), row)
+                        self.assertIn("%.2f:1" % required, row)
+                        self.assertEqual(pair["criterion"], {"number": number, "name": name})
+                        self.assertEqual(pair["required"], required)
+
+    def test_custom_threshold_does_not_claim_a_criterion(self):
+        args = [self.css_path, "--bg", "#fff", "--min-ratio", "4.5"]
+        _, text, _ = self.run_main(args)
+        self.assertNotIn("WCAG", text)
+        _, report, _ = self.run_main(args + ["--json"])
+        for pair in json.loads(report)["pairs"]:
+            self.assertIsNone(pair["criterion"])
+            self.assertEqual(pair["required"], 4.5)
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js needed for browser parity")
+    def test_browser_report_matches_cli(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        with open(os.path.join(root, "index.html"), encoding="utf-8") as handle:
+            core = handle.read().split('<script id="core">', 1)[1].split("</script>", 1)[0]
+        with open(self.css_path, encoding="utf-8") as handle:
+            css = handle.read()
+
+        for level, large, ratio in [
+            ("aa", False, ""), ("aa", True, ""), ("aaa", False, ""), ("aaa", True, ""),
+            ("aaa", True, "4.5"), ("aa", False, "4.125"),
+        ]:
+            with self.subTest(level=level, large=large, ratio=ratio):
+                args = [self.css_path, "--bg", "#fff", "--level", level]
+                if large:
+                    args.append("--large")
+                if ratio:
+                    args.extend(["--min-ratio", ratio])
+                code, text, _ = self.run_main(args)
+                self.assertEqual(code, 0)
+                options = {"fileName": self.css_path, "bg": "#fff", "level": level,
+                           "large": large, "minRatio": ratio}
+                script = "var window = {};\n" + core + "\nprocess.stdout.write(window.runTool(%s, %s));" % (
+                    json.dumps(css), json.dumps(options))
+                report = subprocess.check_output(["node", "-"], input=script.encode("utf-8"))
+                self.assertEqual(report, text.encode("utf-8"))
 
     def test_check_fails_on_bad_contrast(self):
         code, out, _ = self.run_main(

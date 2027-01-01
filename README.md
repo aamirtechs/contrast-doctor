@@ -43,18 +43,18 @@ Captured output (exit code 1, because pairs fail):
 contrast-doctor 1.0.0 | AA normal text, threshold 4.50:1
 input: examples/theme.css (9 pairs)
 
-PASS  --brand-600 (#2563eb) on background (#ffffff)  5.17:1
-PASS  --brand-700 (#1d4ed8) on background (#ffffff)  6.70:1
-PASS  --ink (#111827) on background (#ffffff)  17.74:1
-FAIL  --text-muted (#9ca3af) on background (#ffffff)  2.54:1 < 4.50:1
+PASS  --brand-600 (#2563eb) on background (#ffffff)  5.17:1 >= 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
+PASS  --brand-700 (#1d4ed8) on background (#ffffff)  6.70:1 >= 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
+PASS  --ink (#111827) on background (#ffffff)  17.74:1 >= 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
+FAIL  --text-muted (#9ca3af) on background (#ffffff)  2.54:1 < 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
       fix: --text-muted: #6e7788;  /* 4.51:1 vs #ffffff */
-FAIL  --text-faint (#d1d5db) on background (#ffffff)  1.47:1 < 4.50:1
+FAIL  --text-faint (#d1d5db) on background (#ffffff)  1.47:1 < 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
       fix: --text-faint: #6b7789;  /* 4.54:1 vs #ffffff */
-FAIL  --accent (#f59e0b) on background (#ffffff)  2.15:1 < 4.50:1
+FAIL  --accent (#f59e0b) on background (#ffffff)  2.15:1 < 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
       fix: --accent: #a56a07;  /* 4.50:1 vs #ffffff */
-PASS  color@line13 (#111827) on background (#ffffff)  17.74:1
-PASS  color@line18 (#2563eb) on background (#ffffff)  5.17:1
-FAIL  background@line23 (#f59e0b) on background (#ffffff)  2.15:1 < 4.50:1
+PASS  color@line13 (#111827) on background (#ffffff)  17.74:1 >= 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
+PASS  color@line18 (#2563eb) on background (#ffffff)  5.17:1 >= 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
+FAIL  background@line23 (#f59e0b) on background (#ffffff)  2.15:1 < 4.50:1 | WCAG 2.1 SC 1.4.3 Contrast (Minimum)
       fix: --background-line23: #a56a07;  /* 4.50:1 vs #ffffff */
 
 9 pairs: 5 passed, 4 failed (AA normal text)
@@ -71,10 +71,10 @@ python3 contrast_doctor.py examples/palette.txt --level aaa
 contrast-doctor 1.0.0 | AAA normal text, threshold 7.00:1
 input: examples/palette.txt (10 pairs)
 
-FAIL  ink (#111827) on muted (#9ca3af)  6.99:1 < 7.00:1
+FAIL  ink (#111827) on muted (#9ca3af)  6.99:1 < 7.00:1 | WCAG 2.1 SC 1.4.6 Contrast (Enhanced)
       fix: --ink: #111726;  /* 7.04:1 vs #9ca3af */
-PASS  ink (#111827) on paper (#ffffff)  17.74:1
-FAIL  ink (#111827) on brand (#2563eb)  3.43:1 < 7.00:1
+PASS  ink (#111827) on paper (#ffffff)  17.74:1 >= 7.00:1 | WCAG 2.1 SC 1.4.6 Contrast (Enhanced)
+FAIL  ink (#111827) on brand (#2563eb)  3.43:1 < 7.00:1 | WCAG 2.1 SC 1.4.6 Contrast (Enhanced)
       fix: --brand: #7da2f3;  /* 7.04:1 vs #2563eb */
 ...
 10 pairs: 2 passed, 8 failed (AAA normal text)
@@ -120,6 +120,7 @@ python3 contrast_doctor.py examples/palette.json --bg "#ffffff" --json
       "bg": {"name": "background", "hex": "#ffffff"},
       "ratio": 5.1686,
       "required": 4.5,
+      "criterion": {"number": "1.4.3", "name": "Contrast (Minimum)"},
       "passes": true,
       "fix": null
     }
@@ -127,6 +128,17 @@ python3 contrast_doctor.py examples/palette.json --bg "#ffffff" --json
   "summary": {"pairs": 3, "passed": 2, "failed": 1}
 }
 ```
+
+Each pair cites the WCAG 2.1 success criterion and the threshold used (`required`
+in JSON). Large text uses the same criterion with a lower threshold:
+
+| Level | Criterion | Normal text | `--large` |
+| --- | --- | --- | --- |
+| AA | [1.4.3 Contrast (Minimum)](https://www.w3.org/TR/WCAG21/#contrast-minimum) | 4.5:1 | 3:1 |
+| AAA | [1.4.6 Contrast (Enhanced)](https://www.w3.org/TR/WCAG21/#contrast-enhanced) | 7:1 | 4.5:1 |
+
+With `--min-ratio`, the target is custom. Text omits the citation and JSON
+reports `"criterion": null`, even if the number matches a WCAG threshold.
 
 ## Input formats
 
@@ -180,8 +192,11 @@ Limitations worth knowing:
 ## Development
 
 ```bash
-python3 -m unittest discover -s tests -v   # 54 tests, zero dependencies
+python3 -m unittest discover -s tests -v
 ```
+
+When Node.js is available, the suite also compares the browser demo's text
+reports byte for byte with the CLI. No npm packages are needed.
 
 ## License
 

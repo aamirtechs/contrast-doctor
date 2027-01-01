@@ -73,7 +73,12 @@ function pyRound(x){
   if(diff < 0.5) return f;
   return (Math.abs(f % 2) === 0) ? f : f + 1;
 }
-function fmt2(v){ return v.toFixed(2); }
+function fmt2(v){
+  // Only odd multiples of 1/8 are exact two-decimal ties in binary.
+  // Match Python's round-to-even there; don't scale near ties like 2.675.
+  if((v * 8) % 2 === 1) v = pyRound(v * 100) / 100;
+  return v.toFixed(2);
+}
 function normalizeHex(value){
   if(typeof value !== "string") throw new Error("color must be a string, got " + value);
   var text = value.trim();
@@ -243,6 +248,7 @@ function detectFormat(path){
   if(lower.slice(-5)===".json") return "json";
   return "palette";
 }
+var WCAG_CRITERIA = {aa: "1.4.3 Contrast (Minimum)", aaa: "1.4.6 Contrast (Enhanced)"};
 function thresholdFor(level, largeText){
   var table = {"aa,false": 4.5, "aa,true": 3.0, "aaa,false": 7.0, "aaa,true": 4.5};
   var key = level + "," + largeText;
@@ -331,17 +337,20 @@ function sanitizeVarName(name, fallbackIndex){
   if(/^--[A-Za-z0-9_-]+$/.test(clean)) return clean;
   return "--contrast-doctor-fix-" + fallbackIndex;
 }
-function renderText(results, label, sourceDesc){
+function renderText(results, label, sourceDesc, criterion, large){
   var lines = [];
   lines.push("contrast-doctor " + VERSION + " | " + label + ", threshold " + fmt2(results.length ? results[0].required : 0) + ":1");
   lines.push("input: " + sourceDesc + " (" + results.length + " pairs)");
+  if(criterion && large) lines.push("Large text uses a lower threshold for the same criterion.");
   lines.push("");
   for(var i=0;i<results.length;i++){
     var res = results[i], fg = res.fg, bg = res.bg;
-    if(res.passes){
-      lines.push("PASS  " + fg.name + " (" + fg.hex + ") on " + bg.name + " (" + bg.hex + ")  " + fmt2(res.ratio) + ":1");
-    } else {
-      lines.push("FAIL  " + fg.name + " (" + fg.hex + ") on " + bg.name + " (" + bg.hex + ")  " + fmt2(res.ratio) + ":1 < " + fmt2(res.required) + ":1");
+    var row = (res.passes ? "PASS  " : "FAIL  ") + fg.name + " (" + fg.hex + ") on " +
+              bg.name + " (" + bg.hex + ")  " + fmt2(res.ratio) + ":1";
+    if(criterion || !res.passes) row += (res.passes ? " >= " : " < ") + fmt2(res.required) + ":1";
+    if(criterion) row += " | WCAG 2.1 SC " + criterion;
+    lines.push(row);
+    if(!res.passes){
       if(res.fixHex){
         var varName = sanitizeVarName(res.fixedName || fg.name, 0);
         lines.push("      fix: " + varName + ": " + res.fixHex + ";  /* " + fmt2(res.fixRatio) + ":1 vs " + bg.hex + " */");
@@ -382,7 +391,7 @@ window.runTool = function(inputText, options){
   if(fmt === "auto") fmt = detectFormat(sourceDesc);
   var level = (options.level || "aa").toLowerCase();
   var large = !!options.large;
-  var target, label;
+  var target, label, criterion = null;
   if(options.minRatio !== undefined && options.minRatio !== null && String(options.minRatio).trim() !== ""){
     target = parseFloat(options.minRatio);
     if(!(target >= 1 && target <= 21)){ window.__dl = null; return "error: --min-ratio must be between 1.0 and 21.0"; }
@@ -390,6 +399,7 @@ window.runTool = function(inputText, options){
   } else {
     target = thresholdFor(level, large);
     label = levelLabel(level, large);
+    criterion = WCAG_CRITERIA[level];
   }
   var backgrounds = [];
   var bgOpt = options.bg;
@@ -414,9 +424,9 @@ window.runTool = function(inputText, options){
   var results = checkPairs(colors, backgrounds.length ? backgrounds : null, target);
   if(!results.length){
     window.__dl = null;
-    return "no pairs to check: need at least two distinct colors";
+    return "no pairs to check: need at least two distinct colors\n";
   }
-  var report = renderText(results, label, sourceDesc);
+  var report = renderText(results, label, sourceDesc, criterion, large) + "\n";
   var fix = fixFileContent(results, label);
   if(fix[1] > 0) window.__dl = {name: "fixes.css", content: fix[0]};
   else window.__dl = {name: "report.txt", content: report};
